@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Checkout Google Pay + Mercado Pago</title>
+    <style>
+        * { 
+            box-sizing: border-box; 
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f4f6f8;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .checkout-container {
+            background: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            width: 100%;
+            max-width: 400px;
+            padding: 32px 24px;
+            text-align: center;
+        }
+        .badge {
+            background: #e3f2fd;
+            color: #0288d1;
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            display: inline-block;
+            margin-bottom: 16px;
+        }
+        h2 { 
+            margin: 0 0 8px 0; 
+            color: #202124; 
+            font-size: 22px; 
+        }
+        p { 
+            color: #5f6368; 
+            margin: 0 0 20px 0; 
+            font-size: 14px; 
+        }
+        .price-box {
+            background: #fafafa;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 16px;
+            margin-bottom: 24px;
+        }
+        .price-label { 
+            font-size: 12px; 
+            color: #70757a; 
+            text-transform: uppercase; 
+            letter-spacing: 0.5px;
+        }
+        .price-value { 
+            font-size: 32px; 
+            font-weight: bold; 
+            color: #009ee3; 
+            margin-top: 4px; 
+        }
+        #gpay-button-container {
+            margin-top: 16px;
+            display: flex;
+            justify-content: center;
+            min-height: 48px;
+        }
+        .status-msg {
+            margin-top: 20px;
+            padding: 12px;
+            border-radius: 6px;
+            font-size: 14px;
+            display: none;
+        }
+        .status-success { 
+            background: #e6f4ea; 
+            color: #137333; 
+            border: 1px solid #ceead6; 
+        }
+        .status-error { 
+            background: #fce8e6; 
+            color: #c5221f; 
+            border: 1px solid #fad2cf; 
+        }
+    </style>
+</head>
+<body>
+
+    <div class="checkout-container">
+        <span class="badge">Mercado Pago</span>
+        <h2>Finalizar Compra</h2>
+        <p>Pagamento Seguro via Google Pay</p>
+
+        <div class="price-box">
+            <div class="price-label">Total a pagar</div>
+            <div class="price-value">R$ 50,00</div>
+        </div>
+
+        <!-- Botão Oficial do Google Pay renderizado aqui -->
+        <div id="gpay-button-container"></div>
+        
+        <!-- Mensagem de Retorno de Status -->
+        <div id="status-message" class="status-msg"></div>
+    </div>
+
+    <!-- Script Oficial do Google Pay -->
+    <script async src="https://pay.google.com/gp/p/js/pay.js" onload="onGooglePayLoaded()"></script>
+
+    <script>
+        // CONFIGURAÇÕES DA SUA INTEGRAÇÃO
+        const GOOGLE_MERCHANT_ID = 'BCR2DN5TXXE3JACY'; // Seu Merchant ID do Google Pay
+        const MERCADO_PAGO_PUBLIC_KEY = '188299510';    // Seu ID/Public Key do Mercado Pago
+        const API_BACKEND_URL = '/api/processar-pagamento'; // URL onde seu servidor recebe o pagamento
+
+        const baseRequest = { 
+            apiVersion: 2, 
+            apiVersionMinor: 0 
+        };
+
+        // Regra de Tokenização enviada diretamente para o Mercado Pago
+        const tokenizationSpecification = {
+            type: 'PAYMENT_GATEWAY',
+            parameters: {
+                'gateway': 'mercadopago',
+                'gatewayMerchantId': MERCADO_PAGO_PUBLIC_KEY
+            }
+        };
+
+        const cardPaymentMethod = {
+            type: 'CARD',
+            parameters: {
+                allowedAuthMethods: ["PAN_ONLY", "CRYPTOGRAM_3DS"],
+                allowedCardNetworks: ["VISA", "MASTERCARD"]
+            },
+            tokenizationSpecification: tokenizationSpecification
+        };
+
+        let paymentsClient = null;
+
+        // Inicializa o Cliente do Google Pay
+        function getGooglePaymentsClient() {
+            if (paymentsClient === null) {
+                paymentsClient = new google.payments.api.PaymentsClient({ 
+                    environment: 'PRODUCTION' // Mude para 'TEST' para fazer testes de layout sem cobrança
+                });
+            }
+            return paymentsClient;
+        }
+
+        // Executado quando a SDK do Google Pay carrega
+        function onGooglePayLoaded() {
+            const client = getGooglePaymentsClient();
+            const isReadyRequest = Object.assign({}, baseRequest, {
+                allowedPaymentMethods: [cardPaymentMethod]
+            });
+
+            client.isReadyToPay(isReadyRequest)
+                .then(response => {
+                    if (response.result) {
+                        renderButton();
+                    } else {
+                        showStatus('O Google Pay não está disponível neste dispositivo/navegador.', false);
+                    }
+                })
+                .catch(err => {
+                    console.error("Erro ao verificar Google Pay:", err);
+                });
+        }
+
+        // Desenha o botão oficial na tela
+        function renderButton() {
+            const client = getGooglePaymentsClient();
+            const button = client.createButton({
+                buttonColor: 'black',
+                buttonType: 'buy',
+                onClick: onGooglePaymentButtonClicked
+            });
+            document.getElementById('gpay-button-container').appendChild(button);
+        }
+
+        // Executado ao clicar no botão do Google Pay
+        function onGooglePaymentButtonClicked() {
+            const paymentDataRequest = Object.assign({}, baseRequest, {
+                allowedPaymentMethods: [cardPaymentMethod],
+                transactionInfo: {
+                    countryCode: 'BR',
+                    currencyCode: 'BRL',
+                    totalPriceStatus: 'FINAL',
+                    totalPrice: '50.00' // Valor cobrado
+                },
+                merchantInfo: {
+                    merchantId: GOOGLE_MERCHANT_ID,
+                    merchantName: 'Sua Loja Mercado Pago'
+                }
+            });
+
+            const client = getGooglePaymentsClient();
+            client.loadPaymentData(paymentDataRequest)
+                .then(paymentData => {
+                    // Captura o Token seguro gerado pelo Google
+                    const token = paymentData.paymentMethodData.tokenizationData.token;
+                    processarNoServidor(token);
+                })
+                .catch(err => {
+                    console.error("Pagamento cancelado ou erro no checkout:", err);
+                });
+        }
+
+        // Envia o token para cobrança final no Mercado Pago via backend
+        function processarNoServidor(token) {
+            showStatus('Enviando cobrança para o Mercado Pago...', true);
+
+            fetch(API_BACKEND_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    paymentToken: token,
+                    amount: 50.00,
+                    customerEmail: 'cliente@exemplo.com'
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    showStatus('Sucesso! Pagamento Aprovado. ID: ' + data.transactionId, true);
+                } else {
+                    showStatus('Erro no pagamento: ' + (data.message || 'Recusado pelo Mercado Pago'), false);
+                }
+            })
+            .catch(err => {
+                showStatus('Erro na comunicação com o servidor.', false);
+            });
+        }
+
+        function showStatus(msg, isSuccess) {
+            const el = document.getElementById('status-message');
+            el.innerText = msg;
+            el.className = 'status-msg ' + (isSuccess ? 'status-success' : 'status-error');
+            el.style.display = 'block';
+        }
+    </script>
+</body>
+</html>
